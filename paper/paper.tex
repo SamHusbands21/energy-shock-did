@@ -239,6 +239,25 @@ ceasefire. Gas spreads moved more gradually, and the largest gas effects come af
 attacks on shipping resumed in July. A single post-window average combines these phases,
 so the event-study path is the better guide to the current state of each spread.
 
+\paragraph{How the headline evolved.} Figure~\ref{fig:path} re-estimates
+\eqref{eq:did} as of each date since early March, using only observations up to that
+date. Because the pre-window is fixed, each point is the average post-war effect as it
+would have been reported on that day, and the last point is the headline in
+Table~\ref{tab:headline}. The path shows the post-war average absorbing each phase:
+it rises with the strikes, is pulled back by the ceasefire, and moves again once attacks
+on shipping resume. The path is computed on the current data vintage, so occasional EIA
+revisions to past prints mean a past point can differ slightly from what was published on
+that day. The repository keeps a separate log of each day's published estimate.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{energy_estimate_path.pdf}
+\caption{Expanding-window estimate path. Each point is $\hat\beta$ from \eqref{eq:did}
+estimated on data from 28 August 2025 to that date, with a 95\% Newey--West band. The
+first point uses five post-war trading days (two weeks for jet).}
+\label{fig:path}
+\end{figure}
+
 \begin{table}[t]
 \centering
 \begin{threeparttable}

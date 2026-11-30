@@ -79,14 +79,14 @@ jobs:
             "https://x-access-token:${WEBSITE_DEPLOY_TOKEN}@github.com/SamHusbands21/SamHusbands21.github.io.git" \
             /tmp/website
           mkdir -p /tmp/website/data /tmp/website/docs
-          for f in energy_did.json energy_spreads.png energy_event_study.png; do
+          for f in energy_did.json energy_spreads.png energy_event_study.png energy_estimate_path.png; do
             cp "output/$f" "/tmp/website/data/$f"
           done
           cp paper/paper.pdf /tmp/website/docs/energy-did-paper.pdf
           cd /tmp/website
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/energy_did.json data/energy_spreads.png data/energy_event_study.png docs/energy-did-paper.pdf
+          git add data/energy_did.json data/energy_spreads.png data/energy_event_study.png data/energy_estimate_path.png docs/energy-did-paper.pdf
           if git diff --cached --quiet; then
             echo "Website already up to date"
           else

@@ -149,3 +149,39 @@ def test_tex_num_formats_sign():
     assert outputs.tex_num(-0.46) == r"\textminus{}0.46"
     assert outputs.tex_num(3.0, sign=True) == "+3.00"
     assert outputs.tex_num(-0.001) == "0.00"
+
+
+# ── Estimate path ────────────────────────────────────────────────────────────
+
+from src.estimate_path import MIN_POST_DAILY, estimate_path  # noqa: E402
+
+
+def _path_spread(end: str = "2026-06-30", seed: int = 3) -> Spread:
+    idx = _bdays("2023-01-02", end)
+    y = pd.Series(3.0 + _noisy(idx, seed), index=idx)
+    y[idx >= config.EVENT] += 4.0
+    return Spread("Brent − WTI", "$/bbl", "daily", y)
+
+
+def test_path_last_point_equals_headline():
+    sp = _path_spread()
+    path = estimate_path(sp)
+    head = fit_level_shift(window(sp.series))
+    assert path[-1]["difference"] == pytest.approx(head["difference"], abs=1e-4)
+    assert path[-1]["ci95_low"] == pytest.approx(head["ci95_low"], abs=1e-4)
+    assert path[-1]["date"] == sp.series.index.max().strftime("%Y-%m-%d")
+
+
+def test_path_starts_after_min_post_obs():
+    path = estimate_path(_path_spread())
+    assert path[0]["n_post"] == MIN_POST_DAILY
+    assert pd.Timestamp(path[0]["date"]) >= config.EVENT
+
+
+def test_path_earlier_points_unchanged_by_future_data():
+    short = estimate_path(_path_spread("2026-05-29"))
+    long = estimate_path(_path_spread("2026-06-30"))
+    # Same seed → identical values on the overlapping dates.
+    long_by_date = {r["date"]: r for r in long}
+    for r in short:
+        assert long_by_date[r["date"]] == r

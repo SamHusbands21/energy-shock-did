@@ -17,6 +17,7 @@ import pandas as pd
 
 from src import config, outputs
 from src.estimate import estimate_all, phases_all
+from src.estimate_path import estimate_path_all
 from src.event_study import event_study_all
 from src.fetch import load_prices
 from src.spreads import build_spreads
@@ -37,6 +38,7 @@ def run(offline: bool = False, run_date: str | None = None) -> dict:
     estimates = estimate_all(spreads)
     phases = phases_all(spreads)
     es_raw, es_deseas = event_study_all(spreads)
+    est_path = estimate_path_all(spreads)
 
     print("Validating…")
     stale = outputs.validate(prices, spreads, estimates, today)
@@ -45,9 +47,10 @@ def run(offline: bool = False, run_date: str | None = None) -> dict:
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     history = outputs.update_history(estimates, run_date)
     outputs.write_csv(estimates)
-    payload = outputs.write_json(estimates, phases, es_raw, es_deseas, spreads, history, stale, sources, fx_bar, run_date)
+    payload = outputs.write_json(estimates, phases, es_raw, es_deseas, est_path, spreads, history, stale, sources, fx_bar, run_date)
     outputs.chart_spreads(spreads, estimates, "energy_spreads")
     outputs.chart_event_study(es_raw, spreads, "energy_event_study")
+    outputs.chart_estimate_path(est_path, spreads, "energy_estimate_path")
     outputs.write_tex(estimates, phases, sources, fx_bar, run_date)
 
     show = estimates[["pair", "pre_mean", "post_mean", "difference", "ci95_low", "ci95_high", "pre_trend_per_30d", "deseason_difference"]]

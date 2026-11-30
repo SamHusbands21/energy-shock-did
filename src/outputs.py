@@ -111,9 +111,18 @@ def update_history(estimates: pd.DataFrame, run_date: str) -> pd.DataFrame:
 # ── Website JSON ─────────────────────────────────────────────────────────────
 
 def _clean_num(v):
-    if isinstance(v, float) and not math.isfinite(v):
-        return None
+    if isinstance(v, float):
+        return round(v, 4) if math.isfinite(v) else None
     return v
+
+
+def _round_floats(obj):
+    """Round every float in a nested structure to 4 dp; NaN/inf → None."""
+    if isinstance(obj, dict):
+        return {k: _round_floats(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_round_floats(v) for v in obj]
+    return _clean_num(obj)
 
 
 def _records(frame: pd.DataFrame) -> list[dict]:
@@ -125,6 +134,7 @@ def write_json(
     phases: list[dict],
     es_raw: dict,
     es_deseas: dict,
+    est_path: dict,
     spreads: list[Spread],
     history: pd.DataFrame,
     stale: dict[str, bool],
@@ -147,12 +157,14 @@ def write_json(
         "phases": phases,
         "event_study": es_raw,
         "event_study_deseason": es_deseas,
+        "estimate_path": est_path,
         "weekly_spreads": {sp.name: weekly_means(sp.series) for sp in spreads if sp.name != config.CONSTANT_FX_NAME},
         "history": _records(history),
         "sources": sources,
     }
+    payload = _round_floats(payload)
     path = config.OUTPUT_DIR / "energy_did.json"
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return payload
 
 
@@ -215,6 +227,26 @@ def chart_event_study(es: dict, spreads: list[Spread], stem: str) -> None:
         _format_axis(ax, pair, units[pair])
         ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     handles = [Line2D([0], [0], color=INK, lw=1.2, label="Weekly effect vs pre-window mean"),
+               Patch(color=BAND, alpha=0.18, label="95% Newey–West interval")] + _event_handles()[1:]
+    fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    _save(fig, stem)
+
+
+def chart_estimate_path(est_path: dict, spreads: list[Spread], stem: str) -> None:
+    units = {sp.name: sp.unit for sp in spreads}
+    fig, axes = plt.subplots(3, 2, figsize=(7.2, 7.0), sharex=True)
+    for ax, (pair, rows) in zip(axes.ravel(), est_path.items()):
+        frame = pd.DataFrame(rows)
+        x = pd.to_datetime(frame["date"])
+        ax.fill_between(x, frame["ci95_low"], frame["ci95_high"], color=BAND, alpha=0.18, linewidth=0)
+        ax.plot(x, frame["difference"], color=INK, linewidth=1.2)
+        ax.axhline(0, color="#9CA3AF", linewidth=0.7)
+        ax.axvline(config.CEASEFIRE, color=MUTED, linewidth=0.9, linestyle="--")
+        ax.axvline(config.ATTACKS_RESUME, color=MUTED, linewidth=0.9, linestyle=":")
+        _format_axis(ax, pair, units[pair])
+        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+    handles = [Line2D([0], [0], color=INK, lw=1.2, label="Headline estimate using data to that date"),
                Patch(color=BAND, alpha=0.18, label="95% Newey–West interval")] + _event_handles()[1:]
     fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=7.5)
     fig.tight_layout(rect=(0, 0.06, 1, 1))
