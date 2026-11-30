@@ -1,0 +1,95 @@
+name: Daily energy-shock update
+
+on:
+  schedule:
+    # Weekdays 22:30 UTC, after US settlement prices are out.
+    - cron: '30 22 * * 1-5'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # commit history/ back to this repo
+
+concurrency:
+  group: energy-daily
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m pytest -q tests
+
+      # Fails (exit 2) if any daily series is stale or an estimate is
+      # non-finite; nothing below runs, so nothing partial is published.
+      - name: Run pipeline
+        env:
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+        run: python -m src.pipeline
+
+      - name: Compile paper
+        uses: xu-cheng/latex-action@v3
+        with:
+          root_file: paper.tex
+          working_directory: paper
+          latexmk_use_lualatex: false
+
+      - name: Upload outputs as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: energy-did-${{ github.run_number }}
+          path: |
+            output/
+            paper/paper.pdf
+          retention-days: 14
+
+      - name: Commit history back to this repo
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add history/estimates_history.csv
+          if git diff --cached --quiet; then
+            echo "No history changes"
+          else
+            git commit -m "chore: daily estimates $(date +%Y-%m-%d)"
+            git push
+          fi
+
+      - name: Publish to website repo
+        env:
+          WEBSITE_DEPLOY_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 \
+            "https://x-access-token:${WEBSITE_DEPLOY_TOKEN}@github.com/SamHusbands21/SamHusbands21.github.io.git" \
+            /tmp/website
+          mkdir -p /tmp/website/data /tmp/website/docs
+          for f in energy_did.json energy_spreads.png energy_event_study.png; do
+            cp "output/$f" "/tmp/website/data/$f"
+          done
+          cp paper/paper.pdf /tmp/website/docs/energy-did-paper.pdf
+          cd /tmp/website
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/energy_did.json data/energy_spreads.png data/energy_event_study.png docs/energy-did-paper.pdf
+          if git diff --cached --quiet; then
+            echo "Website already up to date"
+          else
+            git commit -m "chore: update energy-shock tracker [$(date +%Y-%m-%d)]"
+            git push
+          fi
