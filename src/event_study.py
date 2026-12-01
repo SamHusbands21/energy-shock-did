@@ -27,7 +27,7 @@ from src.spreads import Spread
 
 def week_ending(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
     """Friday that ends the Saturday–Friday week containing each date."""
-    offset = (4 - index.weekday) % 7
+    offset = (4 - index.day_of_week) % 7
     return (index + pd.to_timedelta(offset, unit="D")).normalize()
 
 
