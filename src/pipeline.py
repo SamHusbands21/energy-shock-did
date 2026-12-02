@@ -19,7 +19,7 @@ from src import config, outputs
 from src.estimate import estimate_all, phases_all
 from src.estimate_path import estimate_path_all
 from src.event_study import event_study_all
-from src.fetch import load_prices
+from src.fetch import load_prices, save_jet_history
 from src.spreads import build_spreads
 
 
@@ -46,6 +46,7 @@ def run(offline: bool = False, run_date: str | None = None) -> dict:
     print("Writing outputs…")
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     history = outputs.update_history(estimates, run_date)
+    save_jet_history(prices["jet"])
     outputs.write_csv(estimates)
     payload = outputs.write_json(estimates, phases, es_raw, es_deseas, est_path, spreads, history, stale, sources, fx_bar, run_date)
     outputs.chart_spreads(spreads, estimates, "energy_spreads")

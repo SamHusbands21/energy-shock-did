@@ -209,3 +209,52 @@ def test_eia_series_beyond_limit_still_blocks():
 def test_yahoo_series_keeps_7_day_limit():
     with pytest.raises(outputs.ValidationError):
         _gate({"brent": "2026-12-01", "ulsd": "2026-11-24"}, "2026-12-01")
+
+
+# ── Jet fallback to stored history ───────────────────────────────────────────
+
+import requests  # noqa: E402
+
+from src import fetch  # noqa: E402
+
+
+def _weekly(start: str, end: str, value: float) -> pd.Series:
+    idx = pd.date_range(start, end, freq="W-FRI")
+    return pd.Series(value, index=idx, dtype=float)
+
+
+def test_jet_uses_stored_history_when_eia_times_out(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "JET_HISTORY", tmp_path / "jet_weekly.csv")
+    monkeypatch.setattr(config, "EIA_API_KEY", "test-key")
+    monkeypatch.setattr(fetch, "_EIA_DOWN", False)
+    fetch.save_jet_history(_weekly("2023-01-06", "2026-11-20", 2.5))
+
+    def boom(*_a, **_k):
+        raise requests.Timeout("simulated")
+
+    monkeypatch.setattr(fetch, "eia_series", boom)
+    monkeypatch.setattr(fetch, "fred_series", lambda *_a, **_k: _weekly("2023-01-06", "2026-09-04", 9.9))
+    s, src = fetch.fetch_one("jet", "2023-01-01", "2026-12-02")
+    assert s.index.max() == pd.Timestamp("2026-11-20")
+    assert (s == 2.5).all()  # stored prints win over FRED where both exist
+    assert "stored history" in src
+
+
+def test_jet_prefers_live_eia_and_history_never_shrinks(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "JET_HISTORY", tmp_path / "jet_weekly.csv")
+    fetch.save_jet_history(_weekly("2023-01-06", "2026-11-20", 2.5))
+    fetch.save_jet_history(_weekly("2026-11-13", "2026-11-27", 3.0))  # newer run, shorter window
+    h = fetch.read_jet_history()
+    assert h.index.min() == pd.Timestamp("2023-01-06")
+    assert h.index.max() == pd.Timestamp("2026-11-27")
+    assert h.loc["2026-11-20"] == 3.0  # latest run's value (revision) wins
+
+
+def test_eia_down_skips_remaining_spot_series(monkeypatch):
+    monkeypatch.setattr(config, "EIA_API_KEY", "test-key")
+    monkeypatch.setattr(fetch, "_EIA_DOWN", True)
+    calls = []
+    monkeypatch.setattr(fetch, "eia_series", lambda *a, **k: calls.append(a) or _weekly("2025-01-03", "2026-11-27", 1.0))
+    monkeypatch.setattr(fetch, "fred_series", lambda *_a, **_k: _weekly("2025-01-03", "2026-11-27", 1.0))
+    fetch.fetch_one("brent", "2023-01-01", "2026-12-02")
+    assert calls == []

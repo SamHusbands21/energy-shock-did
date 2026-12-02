@@ -52,6 +52,16 @@ MAX_STALENESS_DAYS_WEEKLY = 21
 MAX_STALENESS_DAYS_EIA = 12
 EIA_DAILY_KEYS = ("brent", "wti", "hh")
 
+# EIA API: per-request timeout (seconds) and attempts before falling back.
+EIA_TIMEOUT = 45
+EIA_ATTEMPTS = 2
+
+# Gulf Coast jet has no current keyless mirror (FRED's copy stopped in Sep
+# 2026), so every EIA jet print the pipeline sees is kept here and committed
+# by CI. When the EIA API is unreachable, jet falls back to this file rather
+# than to FRED.
+JET_HISTORY = HISTORY_DIR / "jet_weekly.csv"
+
 PAIRS = [
     # (name, unit, frequency, short key used for LaTeX macros)
     ("Brent − WTI", "$/bbl", "daily", "BrentWTI"),

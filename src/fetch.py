@@ -62,22 +62,35 @@ def fred_series(series_id: str, start: str, end: str) -> pd.Series:
     return clean(s).loc[start:end]
 
 
+def _eia_get(url: str, params: dict) -> requests.Response:
+    """GET with a longer timeout and a retry on timeouts/connection errors."""
+    last: Exception | None = None
+    for attempt in range(1, config.EIA_ATTEMPTS + 1):
+        try:
+            resp = requests.get(url, params=params, timeout=config.EIA_TIMEOUT)
+            resp.raise_for_status()
+            return resp
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last = exc
+            if attempt < config.EIA_ATTEMPTS:
+                print(f"    EIA {type(exc).__name__}, retrying ({attempt}/{config.EIA_ATTEMPTS})")
+    raise last
+
+
 def eia_series(series_id: str, start: str, end: str) -> pd.Series:
     rows: list[dict] = []
     offset, length = 0, 5000
     while True:
-        resp = requests.get(
+        resp = _eia_get(
             f"{_EIA_BASE}/{series_id}",
-            params={
+            {
                 "api_key": config.EIA_API_KEY,
                 "start": start,
                 "end": end,
                 "offset": offset,
                 "length": length,
             },
-            timeout=30,
         )
-        resp.raise_for_status()
         payload = resp.json().get("response", {})
         data = payload.get("data", [])
         if not data:
@@ -111,26 +124,69 @@ def _read_cache(key: str) -> pd.Series:
     return clean(frame.iloc[:, 0])
 
 
+def read_jet_history() -> pd.Series:
+    """Stored EIA jet prints (empty Series if the file does not exist yet)."""
+    path = config.JET_HISTORY
+    if not path.exists():
+        return pd.Series(dtype=float)
+    frame = pd.read_csv(path, index_col=0, parse_dates=True)
+    return clean(frame.iloc[:, 0])
+
+
+def save_jet_history(jet: pd.Series) -> None:
+    """Merge this run's jet series into the stored file. Never drops a print."""
+    merged = clean(jet).combine_first(read_jet_history()).sort_index()
+    config.JET_HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    merged.rename("jet_usd_gal").to_csv(config.JET_HISTORY, index_label="date", float_format="%.4f")
+
+
+# Set after an EIA failure so the remaining spot series (which FRED mirrors in
+# full) skip straight to FRED. Jet always tries EIA because it has no current
+# keyless mirror.
+_EIA_DOWN = False
+
+
 def fetch_one(key: str, start: str, end: str) -> tuple[pd.Series, str]:
     """Return (series, source description) for one input series."""
+    global _EIA_DOWN
     desc, eia_id, fred_id, ticker = SERIES[key]
     if ticker:
         s = clean(close_series(ticker, start, end))
         return s, f"Yahoo Finance {ticker}"
 
     eia: pd.Series | None = None
-    if config.EIA_API_KEY and eia_id:
+    if config.EIA_API_KEY and eia_id and (key == "jet" or not _EIA_DOWN):
         try:
             eia = eia_series(eia_id, start, end)
         except (requests.RequestException, RuntimeError) as exc:
-            print(f"  {key}: EIA failed ({type(exc).__name__}); using FRED")
+            _EIA_DOWN = True
+            print(f"  {key}: EIA failed ({type(exc).__name__}); falling back")
+    elif _EIA_DOWN and key != "jet":
+        print(f"  {key}: EIA unreachable earlier this run; using FRED")
     fred: pd.Series | None = None
     try:
         fred = fred_series(fred_id, start, end)
     except requests.RequestException as exc:
-        if eia is None:
+        if eia is None and key != "jet":
             raise
-        print(f"  {key}: FRED failed ({type(exc).__name__}); EIA only")
+        print(f"  {key}: FRED failed ({type(exc).__name__})")
+
+    if key == "jet":
+        # Preference: live EIA (picks up revisions) → stored EIA prints → FRED.
+        stored = read_jet_history().loc[start:end]
+        parts = [p for p in (eia, stored, fred) if p is not None and not p.empty]
+        if not parts:
+            return pd.Series(dtype=float), "none"
+        s = parts[0]
+        for p in parts[1:]:
+            s = s.combine_first(p)
+        if eia is not None:
+            src = f"EIA {eia_id} (stored history / FRED {fred_id} where EIA has no print)"
+        elif not stored.empty:
+            src = f"EIA {eia_id} from stored history to {stored.index.max().date()} (EIA API unreachable)"
+        else:
+            src = f"EIA {eia_id} via FRED {fred_id}"
+        return s, src
 
     if eia is not None and fred is not None:
         return eia.combine_first(fred), f"EIA {eia_id} (FRED {fred_id} where EIA has no print)"
