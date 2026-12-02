@@ -62,7 +62,8 @@ def validate(
         if key == "jet":
             continue
         age = (today - s.index.max()).days
-        if age > config.MAX_STALENESS_DAYS:
+        limit = config.MAX_STALENESS_DAYS_EIA if key in config.EIA_DAILY_KEYS else config.MAX_STALENESS_DAYS
+        if age > limit:
             problems.append(f"{key} last print {s.index.max().date()} is {age} days old")
     for sp in spreads:
         if sp.series.empty:
@@ -80,7 +81,7 @@ def validate(
 
     stale = {}
     for rec in estimates.itertuples(index=False):
-        limit = config.MAX_STALENESS_DAYS_WEEKLY if rec.frequency == "weekly" else config.MAX_STALENESS_DAYS
+        limit = config.MAX_STALENESS_DAYS_WEEKLY if rec.frequency == "weekly" else config.MAX_STALENESS_DAYS_EIA
         stale[rec.pair] = (today - pd.Timestamp(rec.sample_end)).days > limit
     for pair, flag in stale.items():
         if flag:

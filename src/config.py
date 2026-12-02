@@ -44,6 +44,13 @@ GAL_PER_BBL = 42.0
 # calendar days blocks publication. Weekly jet gets a longer allowance.
 MAX_STALENESS_DAYS = 7
 MAX_STALENESS_DAYS_WEEKLY = 21
+# EIA publishes its daily spot prices (Brent, WTI, Henry Hub) in a weekly
+# release, so the newest print is routinely 8+ days old just before the next
+# release, more around holidays. 12 days allows for that while still blocking
+# a fully missed week. Every daily spread has an EIA leg, so the same limit
+# sets their stale flags.
+MAX_STALENESS_DAYS_EIA = 12
+EIA_DAILY_KEYS = ("brent", "wti", "hh")
 
 PAIRS = [
     # (name, unit, frequency, short key used for LaTeX macros)

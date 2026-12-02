@@ -185,3 +185,27 @@ def test_path_earlier_points_unchanged_by_future_data():
     long_by_date = {r["date"]: r for r in long}
     for r in short:
         assert long_by_date[r["date"]] == r
+
+
+# ── Staleness limits by source ───────────────────────────────────────────────
+
+def _gate(prices_last: dict[str, str], spread_end: str, today: str = "2026-12-02"):
+    prices = {k: pd.Series([1.0], index=[pd.Timestamp(v)]) for k, v in prices_last.items()}
+    sp = [Spread("Brent − WTI", "$/bbl", "daily", pd.Series([1.0], index=[pd.Timestamp(spread_end)]))]
+    return outputs.validate(prices, sp, _estimates_frame(spread_end), pd.Timestamp(today))
+
+
+def test_eia_series_8_days_old_passes_weekly_release_lag():
+    # The 2 Dec 2026 failure: EIA last print Tue 24 Nov, Yahoo current.
+    stale = _gate({"brent": "2026-11-24", "wti": "2026-11-24", "hh": "2026-11-24", "ulsd": "2026-12-02"}, "2026-11-24")
+    assert stale == {"Brent − WTI": False}
+
+
+def test_eia_series_beyond_limit_still_blocks():
+    with pytest.raises(outputs.ValidationError):
+        _gate({"brent": "2026-11-19", "ulsd": "2026-12-02"}, "2026-11-19")
+
+
+def test_yahoo_series_keeps_7_day_limit():
+    with pytest.raises(outputs.ValidationError):
+        _gate({"brent": "2026-12-01", "ulsd": "2026-11-24"}, "2026-12-01")
